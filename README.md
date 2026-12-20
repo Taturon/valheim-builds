@@ -14,7 +14,7 @@ YouTube チャンネル: [ゆっくりValheim](https://www.youtube.com/@YukkuriV
 ## 作り方
 
 ```
-python tools/build.py <元の3D.html> <フォルダ名> <題名>
+python tools/build.py <元の3D.html> <フォルダ名> <題名> [動画のURL]
 ```
 
 元の3D.htmlは読むだけで、書き換えない。画面を直すときは `tools/template.html` を直して作り直す。
