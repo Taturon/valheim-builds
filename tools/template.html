@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>__TITLE__</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#cfd6da;font:14px "Meiryo",sans-serif}
+#ui{position:fixed;left:10px;top:10px;background:rgba(255,255,255,.92);padding:10px 12px;border-radius:8px;width:260px;max-height:92%;overflow:auto}
+#ui h1{font-size:15px;margin:0 0 6px}
+#ui button{margin:2px;padding:4px 8px}
+#ui label{display:block}
+.lb{position:fixed;transform:translate(-50%,-50%);background:rgba(255,255,255,.85);padding:1px 6px;border-radius:4px;font-size:12px;pointer-events:none;white-space:nowrap}
+</style></head><body>
+<div id="ui"><h1>__TITLE__</h1>
+<div>左ドラッグ: 回す<br>右ドラッグ: 移動<br>ホイール: 拡大<br>ダブルクリック: 回転の中心を移す</div>
+<div id="views"></div>
+<p style="margin:8px 0 2px">高さで切る <span id="cv"></span></p><input id="cut" type="range" step="0.5" style="width:100%">
+<p style="margin:8px 0 2px">南から切る <span id="vs"></span></p><input id="cuts" type="range" min="0" step="0.5" value="0" style="width:100%">
+<p style="margin:8px 0 2px">北から切る <span id="vn"></span></p><input id="cutn" type="range" min="0" step="0.5" value="0" style="width:100%">
+<p style="margin:8px 0 2px">西から切る <span id="vw"></span></p><input id="cutw" type="range" min="0" step="0.5" value="0" style="width:100%">
+<p style="margin:8px 0 2px">東から切る <span id="ve"></span></p><input id="cute" type="range" min="0" step="0.5" value="0" style="width:100%">
+<div id="toggles"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const DATA=__DATA__;
+const W=()=>innerWidth,Hh=()=>innerHeight;
+const ren=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});ren.setSize(W(),Hh());ren.localClippingEnabled=true;document.body.appendChild(ren.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xcfd6da);
+const cam=new THREE.PerspectiveCamera(35,W()/Hh(),1,1500);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6a5a50,.85));const sun=new THREE.DirectionalLight(0xffffff,.55);sun.position.set(-30,60,40);scene.add(sun);
+// ゲームは左手系(北が+z)なので、zを反転して表示する
+const root=new THREE.Group();root.scale.z=-1;scene.add(root);
+const cutY=new THREE.Plane(new THREE.Vector3(0,-1,0),1e4);
+// 南北西東の切断面。表示のzは世界のzと逆向き
+const sides={s:new THREE.Plane(new THREE.Vector3(0,0,-1),1e4),n:new THREE.Plane(new THREE.Vector3(0,0,1),1e4),w:new THREE.Plane(new THREE.Vector3(1,0,0),1e4),e:new THREE.Plane(new THREE.Vector3(-1,0,0),1e4)};
+const planes=[cutY,...Object.values(sides)];
+const mat=(c,o={})=>new THREE.MeshLambertMaterial(Object.assign({color:c,side:THREE.DoubleSide,clippingPlanes:planes},o));
+const layers={};const layer=n=>{if(!layers[n]){layers[n]=new THREE.Group();root.add(layers[n]);}return layers[n];};
+const geos=DATA.meshes.map(a=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(a,3));g.computeVertexNormals();return g;});
+const edges=geos.map(g=>new THREE.EdgesGeometry(g,30));const lm=new THREE.LineBasicMaterial({color:0x222222,transparent:true,opacity:.4,clippingPlanes:planes});
+const mats=DATA.col.map(c=>mat(c));
+for(const [i,x,y,z,r,gr] of DATA.inst){
+ const m=new THREE.Mesh(geos[i],mats[i]);m.matrixAutoUpdate=false;m.matrix.set(r[0],r[1],r[2],x, r[3],r[4],r[5],y, r[6],r[7],r[8],z, 0,0,0,1);
+ m.add(new THREE.LineSegments(edges[i],lm));layer(gr).add(m);
+}
+{const G=DATA.grid,pos=[],idx=[];for(let j=0;j<G.nz;j++)for(let i=0;i<G.nx;i++)pos.push(G.x0+i,G.h[j*G.nx+i],G.z0+j);
+for(let j=0;j<G.nz-1;j++)for(let i=0;i<G.nx-1;i++){const a=j*G.nx+i,b=a+1,c=a+G.nx,d=c+1;idx.push(a,c,b,b,c,d);}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));g.setIndex(idx);
+const flat=g.toNonIndexed();flat.computeVertexNormals();layer('地面').add(new THREE.Mesh(flat,mat(0xffffff,{vertexColors:true})));
+if(G.h.some(h=>h<DATA.sea)){const sea=new THREE.Mesh(new THREE.PlaneGeometry(G.nx-1,G.nz-1),mat(0x3f79b5,{transparent:true,opacity:.6}));
+sea.rotation.x=-Math.PI/2;sea.position.set(G.x0+(G.nx-1)/2,DATA.sea,G.z0+(G.nz-1)/2);layer('地面').add(sea);}}
+if(DATA.rocks.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(DATA.rocks,3));g.computeVertexNormals();
+layer('岩').add(new THREE.Mesh(g,mat(0x1b191d)));}
+const lo=DATA.lo,hi=DATA.hi,mid=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];
+const G=DATA.grid,compass=[['北',mid[0],0,G.z0+G.nz-3],['南',mid[0],0,G.z0+2],['東',G.x0+G.nx-3,0,mid[2]],['西',G.x0+2,0,mid[2]]];
+const lbs=DATA.labels.concat(compass).map(([t,x,y,z])=>{const d=document.createElement('div');d.className='lb';d.textContent=t;document.body.appendChild(d);return [d,new THREE.Vector3(x,y,-z)];});
+let showLabel=true;
+let target=new THREE.Vector3(),th=0,ph=1,dist=100;
+function render(){cam.position.set(target.x+dist*Math.cos(ph)*Math.sin(th),target.y+dist*Math.sin(ph),target.z+dist*Math.cos(ph)*Math.cos(th));cam.lookAt(target);cam.updateMatrixWorld();ren.render(scene,cam);
+ for(const [d,v] of lbs){const p=v.clone().project(cam);d.style.display=showLabel&&p.z<1&&planes.every(q=>q.distanceToPoint(v)>=-2)?'':'none';d.style.left=(p.x+1)*W()/2+'px';d.style.top=(1-p.y)*Hh()/2+'px';}}
+const size=Math.max(hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1],12),c=[mid[0],mid[1],-mid[2]];
+const VIEWS={'俯瞰':[-0.6,0.6,size*2.4],'真上':[0,1.5705,size*2.3],'南':[0,0.12,size*2.2],'北':[Math.PI,0.12,size*2.2],'東':[1.5708,0.12,size*2.2],'西':[-1.5708,0.12,size*2.2]};
+function view(n){const v=VIEWS[n];th=v[0];ph=v[1];dist=v[2];target.set(...c);render();}
+for(const row of [['俯瞰','真上'],['南','北','東','西']]){const d=document.createElement('div');document.getElementById('views').appendChild(d);
+ for(const n of row){const b=document.createElement('button');b.textContent=n;b.onclick=()=>view(n);d.appendChild(b);}}
+function toggle(n){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=n!=='屋外の焚き火・視点用の床';if(!c.checked)layers[n].visible=false;l.append(c,' '+n);document.getElementById('toggles').appendChild(l);
+ c.onchange=()=>{if(n==='名前の表示')showLabel=c.checked;else layers[n].visible=c.checked;render();};}
+['名前の表示',...Object.keys(layers)].forEach(toggle);
+const cut=document.getElementById('cut'),top_=Math.ceil(hi[1])+1;cut.min=Math.floor(lo[1])+1;cut.max=top_;cut.value=top_;
+const $=id=>document.getElementById(id);
+// 東西南北は、その側の端から何m削るか。0は切らない
+const len={s:G.nz-1,n:G.nz-1,w:G.nx-1,e:G.nx-1};for(const k in sides)$('cut'+k).max=len[k];
+// 切断面の定数。切る深さdの位置を、世界の座標から表示の座標に直したもの
+const edge={s:d=>-(G.z0+d),n:d=>G.z0+len.n-d,w:d=>-(G.x0+d),e:d=>G.x0+len.e-d};
+function clip(){const all=+cut.value>=top_;cutY.constant=all?1e4:+cut.value;$('cv').textContent=all?'(なし)':cut.value+'m';
+ for(const k in sides){const d=+$('cut'+k).value;sides[k].constant=d?edge[k](d):1e4;$('v'+k).textContent=d?d+'m':'(なし)';}render();}
+for(const i of ['cut','cuts','cutn','cutw','cute'])$(i).oninput=clip;
+let drag=null;const el=ren.domElement;
+// ダブルクリックした面(表示中で、切り落としていない所)を回転の中心にする
+el.ondblclick=e=>{const ray=new THREE.Raycaster();ray.setFromCamera({x:e.clientX/W()*2-1,y:1-e.clientY/Hh()*2},cam);
+ const shown=o=>!o||(o.visible&&shown(o.parent));
+ const hit=ray.intersectObject(root,true).find(h=>h.object.isMesh&&shown(h.object)&&planes.every(p=>p.distanceToPoint(h.point)>=0));
+ if(hit){target.copy(hit.point);render();}};
+el.oncontextmenu=e=>e.preventDefault();
+el.onpointerdown=e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);};
+el.onpointerup=()=>drag=null;
+el.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;
+ if(drag[2]===0){th-=dx*.006;ph=Math.max(.03,Math.min(1.5705,ph+dy*.006));}
+ else{const k=dist*.0012,r=new THREE.Vector3(Math.cos(th),0,-Math.sin(th)),f=new THREE.Vector3(Math.sin(th),0,Math.cos(th));target.addScaledVector(r,-dx*k).addScaledVector(f,-dy*k);}render();};
+el.onwheel=e=>{e.preventDefault();dist=Math.max(8,Math.min(600,dist*Math.exp(e.deltaY*.001)));render();};
+onresize=()=>{ren.setSize(W(),Hh());cam.aspect=W()/Hh();cam.updateProjectionMatrix();render();};
+// 画像の書き出し用: #視点名,cut=8,cuts=30,cutn=10,cutw=20,cute=5,noui
+const opt=decodeURIComponent(location.hash.slice(1)).split(',');
+for(const o of opt)if(o.startsWith('cut='))cut.value=o.slice(4);
+for(const o of opt){const m=o.match(/^(cut[snwe])=(.+)/);if(m)$(m[1]).value=m[2];}
+if(opt.includes('noui'))document.getElementById('ui').style.display='none';
+view(VIEWS[opt[0]]?opt[0]:'俯瞰');clip();
+</script></body></html>
